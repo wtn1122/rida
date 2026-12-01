@@ -5,7 +5,39 @@ import pino from "pino";
 import os from "node:os";
 import path from "node:path";
 import { mkdir, rm, writeFile, unlink } from "node:fs/promises";
-import * as baileysNs from "@whiskeysockets/baileys";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
+
+/* ---------- \u0625\u0635\u0644\u0627\u062D \u062E\u0637\u0623 405 ---------- */
+// \u0648\u0627\u062A\u0633\u0627\u0628 \u0635\u0627\u0631 \u064A\u0631\u0641\u0636 \u0623\u064A \u0627\u062A\u0635\u0627\u0644 \u064A\u0639\u0631\u0651\u0641 \u0646\u0641\u0633\u0647 \u0643\u0640 "WEB" \u0648\u064A\u063A\u0644\u0642\u0647 \u0628\u062E\u0637\u0623 405 \u0642\u0628\u0644 \u0638\u0647\u0648\u0631 QR.
+// \u0646\u0639\u062F\u0651\u0644 \u0645\u0643\u062A\u0628\u0629 Baileys \u0642\u0628\u0644 \u062A\u062D\u0645\u064A\u0644\u0647\u0627 \u0644\u062A\u0639\u0631\u0651\u0641 \u0646\u0641\u0633\u0647\u0627 \u0643\u0640 "MACOS" (\u0646\u0641\u0633 \u062A\u0637\u0628\u064A\u0642 \u0648\u0627\u062A\u0633\u0627\u0628 \u0644\u0644\u0645\u0627\u0643).
+function patchBaileysPlatform() {
+  const candidates = [];
+  try {
+    const main = createRequire(import.meta.url).resolve("@whiskeysockets/baileys");
+    candidates.push(path.join(path.dirname(main), "Utils", "validate-connection.js"));
+  } catch {}
+  candidates.push(path.join(process.cwd(), "node_modules", "@whiskeysockets", "baileys", "lib", "Utils", "validate-connection.js"));
+  for (const file of candidates) {
+    try {
+      if (!existsSync(file)) continue;
+      const src = readFileSync(file, "utf8");
+      if (src.includes("Platform.WEB,")) {
+        writeFileSync(file, src.replace(/UserAgent\.Platform\.WEB,/g, "UserAgent.Platform.MACOS,"));
+        console.log("baileys platform patched (405 fix)");
+      } else {
+        console.log("baileys platform ok");
+      }
+      return true;
+    } catch (e) {
+      console.error("baileys patch failed", e?.message || e);
+    }
+  }
+  console.error("baileys patch: file not found");
+  return false;
+}
+patchBaileysPlatform();
+const baileysNs = await import("@whiskeysockets/baileys");
 
 // Resolve makeWASocket for every Baileys build (ESM named, CJS default, or default = function).
 const baileys = baileysNs.makeWASocket ? baileysNs : baileysNs.default || baileysNs;
