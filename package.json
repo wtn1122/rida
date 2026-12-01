@@ -1,12 +1,12 @@
 {
   "name": "rida-whatsapp",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "type": "module",
   "main": "server.js",
   "engines": { "node": ">=20" },
   "scripts": { "start": "node server.js" },
   "dependencies": {
-    "@whiskeysockets/baileys": "6.7.9",
+    "@whiskeysockets/baileys": "6.7.24",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "pino": "^9.4.0",

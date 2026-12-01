@@ -5,30 +5,30 @@ import pino from "pino";
 import os from "node:os";
 import path from "node:path";
 import { mkdir, rm, writeFile, unlink } from "node:fs/promises";
-import baileysModule from "@whiskeysockets/baileys";
+import * as baileysNs from "@whiskeysockets/baileys";
 
-// Baileys 6.x is CommonJS. Under Node ESM its default import is the complete
-// exports object, not makeWASocket itself. Resolve both shapes.
-const baileys = baileysModule?.makeWASocket
-  ? baileysModule
-  : baileysModule?.default || baileysModule;
-const makeWASocket = baileys.makeWASocket || baileys.default;
+// Resolve makeWASocket for every Baileys build (ESM named, CJS default, or default = function).
+const baileys = baileysNs.makeWASocket ? baileysNs : baileysNs.default || baileysNs;
+const makeWASocket =
+  typeof baileysNs.makeWASocket === "function" ? baileysNs.makeWASocket
+  : typeof baileysNs.default === "function" ? baileysNs.default
+  : baileysNs.default?.makeWASocket || baileysNs.default?.default;
 const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = baileys;
 
 if (typeof makeWASocket !== "function") {
   throw new TypeError("Baileys socket export could not be loaded");
 }
 
-// لا يحتاج أي متغيرات: Railway يضبط PORT تلقائياً.
+// \u0644\u0627 \u064A\u062D\u062A\u0627\u062C \u0623\u064A \u0645\u062A\u063A\u064A\u0631\u0627\u062A: Railway \u064A\u0636\u0628\u0637 PORT \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B.
 const PORT = process.env.PORT || 3000;
-// كلمة سر اختيارية: إن ضبطت SERVICE_TOKEN في Railway يجب كتابة نفس القيمة في لوحة تحكم المتجر.
+// \u0643\u0644\u0645\u0629 \u0633\u0631 \u0627\u062E\u062A\u064A\u0627\u0631\u064A\u0629: \u0625\u0646 \u0636\u0628\u0637\u062A SERVICE_TOKEN \u0641\u064A Railway \u064A\u062C\u0628 \u0643\u062A\u0627\u0628\u0629 \u0646\u0641\u0633 \u0627\u0644\u0642\u064A\u0645\u0629 \u0641\u064A \u0644\u0648\u062D\u0629 \u062A\u062D\u0643\u0645 \u0627\u0644\u0645\u062A\u062C\u0631.
 const PASSWORD = String(process.env.SERVICE_TOKEN || "").trim();
 
 process.on("unhandledRejection", (e) => console.error("unhandled", e));
 process.on("uncaughtException", (e) => console.error("uncaught", e));
 
-/* ---------- مجلد الجلسة: أول مجلد قابل للكتابة ---------- */
-// /data يعمل فقط إن كان عندك قرص Disk؛ وإلا نستخدم مجلد المشروع ثم مجلد النظام المؤقت.
+/* ---------- \u0645\u062C\u0644\u062F \u0627\u0644\u062C\u0644\u0633\u0629: \u0623\u0648\u0644 \u0645\u062C\u0644\u062F \u0642\u0627\u0628\u0644 \u0644\u0644\u0643\u062A\u0627\u0628\u0629 ---------- */
+// /data \u064A\u0639\u0645\u0644 \u0641\u0642\u0637 \u0625\u0646 \u0643\u0627\u0646 \u0639\u0646\u062F\u0643 \u0642\u0631\u0635 Disk\u061B \u0648\u0625\u0644\u0627 \u0646\u0633\u062A\u062E\u062F\u0645 \u0645\u062C\u0644\u062F \u0627\u0644\u0645\u0634\u0631\u0648\u0639 \u062B\u0645 \u0645\u062C\u0644\u062F \u0627\u0644\u0646\u0638\u0627\u0645 \u0627\u0644\u0645\u0624\u0642\u062A.
 const CANDIDATE_DIRS = [
   "/data/auth",
   path.join(process.cwd(), "auth"),
@@ -64,7 +64,7 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
-// حماية نقاط التحكم بكلمة السر (إن وُجدت). / و /ping تبقى مفتوحة لفحص Railway.
+// \u062D\u0645\u0627\u064A\u0629 \u0646\u0642\u0627\u0637 \u0627\u0644\u062A\u062D\u0643\u0645 \u0628\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 (\u0625\u0646 \u0648\u064F\u062C\u062F\u062A). / \u0648 /ping \u062A\u0628\u0642\u0649 \u0645\u0641\u062A\u0648\u062D\u0629 \u0644\u0641\u062D\u0635 Railway.
 function guard(req, res, next) {
   if (!PASSWORD) return next();
   const header = String(req.headers.authorization || "");
@@ -81,6 +81,8 @@ let reconnectTimer = null;
 let retryTimer = null;
 let generation = 0;
 let startupError = "";
+let qrAt = 0;
+let failCount = 0;
 
 async function stopSocket() {
   if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -98,7 +100,7 @@ async function latestVersion() {
     const { version } = await fetchLatestBaileysVersion();
     return version;
   } catch {
-    return undefined; // يستخدم النسخة المضمّنة في المكتبة
+    return undefined; // \u064A\u0633\u062A\u062E\u062F\u0645 \u0627\u0644\u0646\u0633\u062E\u0629 \u0627\u0644\u0645\u0636\u0645\u0651\u0646\u0629 \u0641\u064A \u0627\u0644\u0645\u0643\u062A\u0628\u0629
   }
 }
 
@@ -118,7 +120,7 @@ async function start() {
       auth: state,
       printQRInTerminal: false,
       logger: pino({ level: "silent" }),
-      browser: ["Store Notifier", "Chrome", "1.0"],
+      browser: baileys.Browsers?.macOS ? baileys.Browsers.macOS("Desktop") : ["Mac OS", "Desktop", "14.4.1"],
       markOnlineOnConnect: false,
       syncFullHistory: false,
     });
@@ -129,25 +131,35 @@ async function start() {
       if (myGeneration !== generation) return;
       const { connection, lastDisconnect, qr } = u;
       if (qr) {
-        lastQr = await qrcode.toDataURL(qr);
+        // \u0648\u0627\u062A\u0633\u0627\u0628 \u064A\u0631\u0633\u0644 \u0631\u0645\u0632\u0627\u064B \u062C\u062F\u064A\u062F\u0627\u064B \u0643\u0644 ~20 \u062B\u0627\u0646\u064A\u0629\u061B \u0646\u062D\u0641\u0638 \u0627\u0644\u0623\u062D\u062F\u062B \u062F\u0627\u0626\u0645\u0627\u064B
+        lastQr = await qrcode.toDataURL(qr, { margin: 1, width: 320 });
+        qrAt = Date.now();
         connected = false;
+        failCount = 0;
       }
       if (connection === "open") {
         connected = true;
         lastQr = "";
         startupError = "";
-        console.log("WhatsApp connected ✅");
+        failCount = 0;
+        console.log("WhatsApp connected \u2705");
       }
       if (connection === "close") {
         connected = false;
         const code = lastDisconnect?.error?.output?.statusCode;
         console.log("connection closed", code);
-        if (code === DisconnectReason.loggedOut) {
-          // خرج من الأجهزة المرتبطة: نحذف الجلسة ونولّد QR جديد تلقائياً
+        lastQr = "";
+        failCount++;
+        // 401 \u062E\u0631\u0648\u062C\u060C 403 \u0645\u062D\u0638\u0648\u0631\u060C 405 \u062C\u0644\u0633\u0629 \u062A\u0627\u0644\u0641\u0629\u060C 500 badSession: \u0646\u062D\u0630\u0641 \u0627\u0644\u062C\u0644\u0633\u0629 \u0648\u0646\u0648\u0644\u0651\u062F QR \u062C\u062F\u064A\u062F.
+        // \u0648\u0625\u0630\u0627 \u062A\u0643\u0631\u0631 \u0627\u0644\u0641\u0634\u0644 3 \u0645\u0631\u0627\u062A \u0628\u062F\u0648\u0646 QR \u0646\u0639\u062A\u0628\u0631 \u0627\u0644\u062C\u0644\u0633\u0629 \u062A\u0627\u0644\u0641\u0629 \u0623\u064A\u0636\u0627\u064B.
+        const badSession = [DisconnectReason.loggedOut, 401, 403, 405, DisconnectReason.badSession].includes(code) || failCount >= 3;
+        if (badSession) {
+          failCount = 0;
+          // \u062E\u0631\u062C \u0645\u0646 \u0627\u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0631\u062A\u0628\u0637\u0629: \u0646\u062D\u0630\u0641 \u0627\u0644\u062C\u0644\u0633\u0629 \u0648\u0646\u0648\u0644\u0651\u062F QR \u062C\u062F\u064A\u062F \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B
           await rm(dir, { recursive: true, force: true }).catch(() => {});
           AUTH_DIR = "";
         }
-        reconnectTimer = setTimeout(() => start().catch(() => {}), 5000);
+        reconnectTimer = setTimeout(() => start().catch(() => {}), code === DisconnectReason.restartRequired ? 500 : 3000);
       }
     });
   })();
@@ -157,7 +169,7 @@ async function start() {
     startupError = error?.message || String(error);
     connected = false;
     console.error("start failed", error);
-    // إعادة المحاولة تلقائياً بدل التوقف
+    // \u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0628\u062F\u0644 \u0627\u0644\u062A\u0648\u0642\u0641
     retryTimer = setTimeout(() => start().catch(() => {}), 15000);
     throw error;
   } finally {
@@ -166,8 +178,8 @@ async function start() {
 }
 start().catch(() => {});
 
-/* ---------- إبقاء السيرفر مستيقظاً على خطة Railway المجانية ---------- */
-// Railway يضبط RENDER_EXTERNAL_URL تلقائياً — لا تحتاج لإضافته.
+/* ---------- \u0625\u0628\u0642\u0627\u0621 \u0627\u0644\u0633\u064A\u0631\u0641\u0631 \u0645\u0633\u062A\u064A\u0642\u0638\u0627\u064B \u0639\u0644\u0649 \u062E\u0637\u0629 Railway \u0627\u0644\u0645\u062C\u0627\u0646\u064A\u0629 ---------- */
+// Railway \u064A\u0636\u0628\u0637 RENDER_EXTERNAL_URL \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u2014 \u0644\u0627 \u062A\u062D\u062A\u0627\u062C \u0644\u0625\u0636\u0627\u0641\u062A\u0647.
 const SELF_URL = process.env.RENDER_EXTERNAL_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? "https://" + process.env.RAILWAY_PUBLIC_DOMAIN : "");
 if (SELF_URL) {
   setInterval(() => {
@@ -185,6 +197,7 @@ app.get("/status", guard, (_req, res) => {
     status: startupError ? "error" : connected ? "connected" : starting ? "starting" : "waiting",
     error: startupError || undefined,
     qr: lastQr || undefined,
+    qrAgeSec: lastQr ? Math.round((Date.now() - qrAt) / 1000) : undefined,
     sessionFolder: AUTH_DIR || undefined,
     persistentAuth: AUTH_DIR.startsWith("/data/"),
     passwordProtected: !!PASSWORD,
@@ -192,6 +205,18 @@ app.get("/status", guard, (_req, res) => {
 });
 
 app.get("/qr", guard, (_req, res) => res.json({ qr: lastQr || null, connected }));
+
+// \u0635\u0641\u062D\u0629 QR \u062A\u062A\u062D\u062F\u062B \u062A\u0644\u0642\u0627\u0626\u064A\u0627\u064B \u0643\u0644 5 \u062B\u0648\u0627\u0646\u064D (\u062A\u0641\u062A\u062D \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0645\u0628\u0627\u0634\u0631\u0629). \u0645\u062D\u0645\u064A\u0629 \u0628\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631 \u0639\u0628\u0631 ?key= \u0625\u0646 \u0648\u064F\u062C\u062F\u062A.
+app.get("/qr-page", (req, res) => {
+  if (PASSWORD && String(req.query.key || "") !== PASSWORD) return res.status(401).send("wrong password");
+  res.set("Cache-Control", "no-store");
+  const body = connected
+    ? "<h2 style='color:#25D366'>\u2705 \u0648\u0627\u062A\u0633\u0627\u0628 \u0645\u0631\u062A\u0628\u0637</h2>"
+    : lastQr
+      ? "<img src='" + lastQr + "' style='width:300px;background:#fff;padding:8px;border-radius:12px'/><p>\u0627\u0645\u0633\u062D \u0627\u0644\u0631\u0645\u0632 \u0645\u0646 \u0648\u0627\u062A\u0633\u0627\u0628 \u203A \u0627\u0644\u0623\u062C\u0647\u0632\u0629 \u0627\u0644\u0645\u0631\u062A\u0628\u0637\u0629 \u203A \u0631\u0628\u0637 \u062C\u0647\u0627\u0632</p>"
+      : "<p>\u23F3 \u062C\u0627\u0631\u064D \u062A\u0648\u0644\u064A\u062F \u0631\u0645\u0632 QR\u2026</p>";
+  res.send("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=5><body dir=rtl style='font-family:sans-serif;text-align:center;padding:30px'>" + body + "</body>");
+});
 
 app.post("/send", guard, async (req, res) => {
   try {
@@ -222,6 +247,8 @@ app.post("/logout", guard, async (_req, res) => {
 });
 
 app.post("/restart", guard, async (_req, res) => {
+  generation++;
+  await stopSocket();
   connected = false;
   lastQr = "";
   start().catch(() => {});
